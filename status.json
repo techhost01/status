@@ -1,12 +1,50 @@
 {
-  "updated": "2027-01-01T02:30:00+05:00",
+  "updated": "2026-12-31T21:54:26.838Z",
   "contact": "Need help? Email support@techinhost.com",
   "services": [
-    { "id": "hosting", "name": "Shared Hosting", "status": "operational" },
-    { "id": "cloud", "name": "Cloud Infrastructure", "status": "operational" },
-    { "id": "email", "name": "Email Infrastructure", "status": "operational" },
-    { "id": "network", "name": "Network", "status": "operational" },
-    { "id": "portal", "name": "Customer Portal", "status": "operational" }
+    {
+      "id": "hosting",
+      "name": "Shared Hosting",
+      "status": "outage"
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud Infrastructure",
+      "status": "operational"
+    },
+    {
+      "id": "email",
+      "name": "Email Infrastructure",
+      "status": "operational"
+    },
+    {
+      "id": "network",
+      "name": "Network",
+      "status": "operational"
+    },
+    {
+      "id": "portal",
+      "name": "Customer Portal",
+      "status": "operational"
+    }
   ],
-  "incidents": []
+  "incidents": [
+    {
+      "id": "1798754066838",
+      "title": "Test incident",
+      "severity": "outage",
+      "services": [
+        "hosting"
+      ],
+      "started": "2026-12-31T21:54:26.838Z",
+      "resolved": null,
+      "updates": [
+        {
+          "time": "2026-12-31T21:54:26.838Z",
+          "status": "Investigating",
+          "text": "we are investigating the issue"
+        }
+      ]
+    }
+  ]
 }
