@@ -1,11 +1,11 @@
 {
-  "updated": "2026-12-31T21:54:26.838Z",
+  "updated": "2026-12-31T21:57:28.683Z",
   "contact": "Need help? Email support@techinhost.com",
   "services": [
     {
       "id": "hosting",
       "name": "Shared Hosting",
-      "status": "outage"
+      "status": "operational"
     },
     {
       "id": "cloud",
@@ -37,8 +37,13 @@
         "hosting"
       ],
       "started": "2026-12-31T21:54:26.838Z",
-      "resolved": null,
+      "resolved": "2026-12-31T21:57:28.683Z",
       "updates": [
+        {
+          "time": "2026-12-31T21:57:28.683Z",
+          "status": "Resolved",
+          "text": "The issue has been resolved"
+        },
         {
           "time": "2026-12-31T21:54:26.838Z",
           "status": "Investigating",
