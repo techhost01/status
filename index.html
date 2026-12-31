@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TechInHost Status</title>
+<style>
+:root{--accent:#2563eb;--bg:#f6f8fb;--card:#fff;--text:#0f172a;--muted:#64748b;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--info:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#121a2b;--text:#e5e9f2;--muted:#94a3b8}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+header a{color:var(--accent);text-decoration:none;font-size:14px}
+h1{font-size:20px;margin:0}
+.banner{border-radius:12px;padding:20px;color:#fff;font-weight:600;font-size:18px}
+.banner small{display:block;font-weight:400;opacity:.92;font-size:14px;margin-top:4px}
+.operational{background:var(--ok)}.degraded{background:var(--warn)}.outage{background:var(--bad)}.maintenance{background:var(--info)}
+h2{font-size:16px;margin:28px 0 10px}
+.card{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.card h3{margin:0 0 6px;font-size:16px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--muted);margin-left:8px}
+.upd{border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:10px 0}
+.upd b{font-size:14px}
+.upd time{color:var(--muted);font-size:13px;margin-left:8px}
+.upd p{margin:2px 0 0}
+footer{color:var(--muted);font-size:13px;margin-top:32px;text-align:center}
+footer a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>TechInHost Status</h1>
+<a href="https://techinhost.com">Back to techinhost.com</a>
+</header>
+<div id="banner" class="banner operational">Checking status...</div>
+<h2>Incidents</h2>
+<div id="incidents"></div>
+<footer>
+<span id="upd"></span><br>
+<span id="contact">Need help? Contact us through techinhost.com.</span>
+</footer>
+</div>
+<script>
+const FMT = { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' };
+const fmt = s => s ? new Date(s).toLocaleString('en-GB', FMT) + ' PKT' : '';
+const LABEL = {
+  operational: 'All systems operational',
+  degraded: 'Some services are degraded',
+  outage: 'We are experiencing an outage',
+  maintenance: 'Scheduled maintenance'
+};
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+async function load() {
+  const b = document.getElementById('banner');
+  try {
+    const r = await fetch('status.json?' + Date.now(), { cache: 'no-store' });
+    const d = await r.json();
+    const st = LABEL[d.state] ? d.state : 'operational';
+    b.className = 'banner ' + st;
+    b.textContent = LABEL[st];
+    if (d.message) b.appendChild(el('small', '', d.message));
+    const box = document.getElementById('incidents');
+    box.textContent = '';
+    const list = d.incidents || [];
+    if (!list.length) box.appendChild(el('div', 'card', 'No incidents reported.'));
+    list.forEach(i => {
+      const c = el('div', 'card');
+      const h = el('h3', '', i.title || 'Incident');
+      if (i.state) h.appendChild(el('span', 'tag', i.state));
+      c.appendChild(h);
+      (i.updates || []).forEach(u => {
+        const w = el('div', 'upd');
+        w.appendChild(el('b', '', u.status || ''));
+        w.appendChild(el('time', '', fmt(u.time)));
+        w.appendChild(el('p', '', u.text || ''));
+        c.appendChild(w);
+      });
+      box.appendChild(c);
+    });
+    document.getElementById('upd').textContent = d.updated ? 'Last updated ' + fmt(d.updated) : '';
+    if (d.contact) document.getElementById('contact').textContent = d.contact;
+  } catch (e) {
+    b.className = 'banner degraded';
+    b.textContent = 'Unable to load status right now. Please try again shortly.';
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
