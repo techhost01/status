@@ -1,0 +1,12 @@
+{
+  "updated": "2027-01-01T02:30:00+05:00",
+  "contact": "Need help? Email support@techinhost.com",
+  "services": [
+    { "id": "hosting", "name": "Shared Hosting", "status": "operational" },
+    { "id": "cloud", "name": "Cloud Infrastructure", "status": "operational" },
+    { "id": "email", "name": "Email Infrastructure", "status": "operational" },
+    { "id": "network", "name": "Network", "status": "operational" },
+    { "id": "portal", "name": "Customer Portal", "status": "operational" }
+  ],
+  "incidents": []
+}

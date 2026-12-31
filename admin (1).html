@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Status admin</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#d8dee8;--accent:#2563eb;--bad:#dc2626;--ok:#16a34a}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#121a2b;--text:#e5e9f2;--muted:#94a3b8;--line:#2a364e}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:22px;margin:0 0 16px}
+h2{font-size:17px;margin:0 0 10px}
+.card{background:var(--card);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+label{display:block;font-size:14px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+textarea{resize:vertical}
+button{padding:9px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:12px}
+button.ghost{background:none;color:var(--accent);border:1px solid var(--line)}
+button.danger{background:none;color:var(--bad);border:1px solid var(--line);margin-left:8px}
+button:disabled{opacity:.6;cursor:wait}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
+.srow select{width:170px}
+.pick label{display:inline-flex;align-items:center;gap:6px;margin:6px 14px 0 0;color:var(--text)}
+.pick input{width:auto}
+.msg{padding:10px 14px;border-radius:8px;margin-bottom:14px;background:#dcfce7;color:#14532d}
+.msg.bad{background:#fee2e2;color:#7f1d1d}
+.muted{color:var(--muted);font-size:14px}
+.inc{border-top:1px solid var(--line);padding:12px 0}
+.inc:first-child{border-top:0}
+code{background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Status admin</h1>
+<div id="msg" class="msg" hidden></div>
+
+<div id="login" class="card">
+<h2>Sign in</h2>
+<p class="muted">Create a GitHub fine-grained token for this repository only, with <b>Contents: Read and write</b>, then paste it here. It is kept in this browser only. Anyone with the token can edit the page, so do not share it.</p>
+<label for="repo">Repository</label>
+<input id="repo" value="techhost01/status">
+<label for="br">Branch</label>
+<input id="br" value="main">
+<label for="tok">GitHub token</label>
+<input id="tok" type="password" autocomplete="off" placeholder="github_pat_...">
+<button id="go">Sign in</button>
+</div>
+
+<div id="app" hidden>
+<div class="card row"><b id="who"></b><button id="out" class="ghost">Sign out</button></div>
+
+<div class="card">
+<h2>Service status</h2>
+<div id="svc"></div>
+<button id="svcSave">Save services</button>
+</div>
+
+<div class="card">
+<h2>Post a new incident</h2>
+<label for="t">Title</label>
+<input id="t" placeholder="Server outage">
+<label for="sev">Severity</label>
+<select id="sev">
+<option value="outage">Outage</option>
+<option value="degraded">Degraded performance</option>
+<option value="maintenance">Maintenance</option>
+</select>
+<label>Affected services</label>
+<div id="pick" class="pick"></div>
+<label for="st">Status</label>
+<select id="st">
+<option>Investigating</option>
+<option>Identified</option>
+<option>Monitoring</option>
+</select>
+<label for="m">Message for customers</label>
+<textarea id="m" rows="3" placeholder="We are aware of the issue and are working on it."></textarea>
+<button id="post">Post incident</button>
+</div>
+
+<div class="card">
+<h2>Open incidents</h2>
+<div id="open"></div>
+</div>
+
+<div class="card">
+<h2>Recently resolved</h2>
+<div id="done"></div>
+</div>
+
+<details class="card">
+<summary>Advanced: edit raw JSON</summary>
+<textarea id="raw" rows="14" spellcheck="false"></textarea>
+<button id="rawSave">Save JSON</button>
+</details>
+</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const RANK = { operational: 0, maintenance: 1, degraded: 2, outage: 3 };
+const STAT = ['operational', 'maintenance', 'degraded', 'outage'];
+const fmt = s => s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' }) + ' PKT' : '';
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+let cfg = null, state = null;
+try { cfg = JSON.parse(localStorage.getItem('statusAdmin') || 'null'); } catch (e) {}
+
+function toast(t, bad) {
+  const m = $('msg');
+  m.hidden = false;
+  m.className = 'msg' + (bad ? ' bad' : '');
+  m.textContent = t;
+}
+function api(path, opt) {
+  opt = opt || {};
+  return fetch('https://api.github.com/repos/' + cfg.repo + path, Object.assign({}, opt, {
+    headers: Object.assign({
+      'Authorization': 'Bearer ' + cfg.token,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    }, opt.headers || {})
+  }));
+}
+async function readFile() {
+  const r = await api('/contents/status.json?ref=' + encodeURIComponent(cfg.branch) + '&t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('Could not read status.json (' + r.status + '). Check the token, repository and branch.');
+  const j = await r.json();
+  const bin = atob(j.content.replace(/\n/g, ''));
+  const txt = new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  return { data: JSON.parse(txt), sha: j.sha };
+}
+async function writeFile(data, sha, msg) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2) + '\n');
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  const r = await api('/contents/status.json', {
+    method: 'PUT',
+    body: JSON.stringify({ message: msg, content: btoa(bin), sha: sha, branch: cfg.branch })
+  });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new Error('Save failed (' + r.status + '): ' + (e.message || 'unknown error'));
+  }
+}
+async function update(fn, msg) {
+  try {
+    const r = await readFile();
+    const d = r.data;
+    d.services = d.services || [];
+    d.incidents = d.incidents || [];
+    fn(d);
+    d.updated = new Date().toISOString();
+    await writeFile(d, r.sha, msg);
+    state = d;
+    render();
+    toast('Saved. The public page updates in about a minute.');
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    return false;
+  }
+}
+function refresh(d, ids) {
+  ids.forEach(sid => {
+    const s = d.services.find(x => x.id === sid);
+    if (!s) return;
+    let w = 'operational';
+    d.incidents.forEach(o => {
+      if (!o.resolved && (o.services || []).includes(sid) && RANK[o.severity] > RANK[w]) w = o.severity;
+    });
+    s.status = w;
+  });
+}
+function postUpdate(id, status, text) {
+  if (!text) return toast('Write a message for customers first.', true);
+  update(d => {
+    const i = d.incidents.find(x => x.id === id);
+    if (!i) return;
+    const now = new Date().toISOString();
+    i.updates.unshift({ time: now, status: status, text: text });
+    if (status === 'Resolved') {
+      i.resolved = now;
+      refresh(d, i.services || []);
+    }
+  }, 'Incident update: ' + status);
+}
+function removeIncident(id) {
+  if (!confirm('Delete this incident from the page?')) return;
+  update(d => {
+    const i = d.incidents.find(x => x.id === id);
+    d.incidents = d.incidents.filter(x => x.id !== id);
+    if (i) refresh(d, i.services || []);
+  }, 'Delete incident');
+}
+function render() {
+  const d = state;
+  $('who').textContent = 'Signed in to ' + cfg.repo;
+  const svc = $('svc');
+  svc.textContent = '';
+  d.services.forEach(s => {
+    const row = el('div', 'srow');
+    row.appendChild(el('span', '', s.name));
+    const sel = el('select');
+    sel.dataset.id = s.id;
+    STAT.forEach(v => {
+      const o = el('option', '', v.charAt(0).toUpperCase() + v.slice(1));
+      o.value = v;
+      if (v === s.status) o.selected = true;
+      sel.appendChild(o);
+    });
+    row.appendChild(sel);
+    svc.appendChild(row);
+  });
+  const pick = $('pick');
+  pick.textContent = '';
+  d.services.forEach(s => {
+    const l = el('label');
+    const c = el('input');
+    c.type = 'checkbox';
+    c.value = s.id;
+    l.appendChild(c);
+    l.appendChild(document.createTextNode(s.name));
+    pick.appendChild(l);
+  });
+  const open = $('open'), done = $('done');
+  open.textContent = '';
+  done.textContent = '';
+  const incs = d.incidents;
+  const names = {};
+  d.services.forEach(s => { names[s.id] = s.name; });
+  const openList = incs.filter(i => !i.resolved);
+  if (!openList.length) open.appendChild(el('div', 'muted', 'No open incidents.'));
+  openList.forEach(i => {
+    const box = el('div', 'inc');
+    box.appendChild(el('b', '', i.title));
+    box.appendChild(el('div', 'muted', i.severity + ' - started ' + fmt(i.started) + ' - ' + (i.services || []).map(x => names[x] || x).join(', ')));
+    const last = (i.updates || [])[0];
+    if (last) box.appendChild(el('div', 'muted', 'Latest: ' + last.status + ' - ' + last.text));
+    const sel = el('select');
+    ['Update', 'Identified', 'Monitoring', 'Resolved'].forEach(v => sel.appendChild(el('option', '', v)));
+    const ta = el('textarea');
+    ta.rows = 2;
+    ta.placeholder = 'Message for customers';
+    const b1 = el('button', '', 'Post update');
+    b1.onclick = () => postUpdate(i.id, sel.value, ta.value.trim());
+    const b2 = el('button', 'danger', 'Delete');
+    b2.onclick = () => removeIncident(i.id);
+    box.appendChild(sel);
+    box.appendChild(ta);
+    box.appendChild(b1);
+    box.appendChild(b2);
+    open.appendChild(box);
+  });
+  const doneList = incs.filter(i => i.resolved).slice(0, 10);
+  if (!doneList.length) done.appendChild(el('div', 'muted', 'Nothing yet.'));
+  doneList.forEach(i => {
+    const box = el('div', 'inc');
+    box.appendChild(el('b', '', i.title));
+    box.appendChild(el('div', 'muted', i.severity + ' - ' + fmt(i.started) + ' to ' + fmt(i.resolved)));
+    const b = el('button', 'danger', 'Delete');
+    b.style.marginLeft = '0';
+    b.onclick = () => removeIncident(i.id);
+    box.appendChild(b);
+    done.appendChild(box);
+  });
+  $('raw').value = JSON.stringify(d, null, 2);
+}
+function show() {
+  $('login').hidden = true;
+  $('app').hidden = false;
+  render();
+}
+$('go').onclick = async () => {
+  cfg = { repo: $('repo').value.trim(), branch: $('br').value.trim() || 'main', token: $('tok').value.trim() };
+  try {
+    const r = await readFile();
+    state = r.data;
+    state.services = state.services || [];
+    state.incidents = state.incidents || [];
+    localStorage.setItem('statusAdmin', JSON.stringify(cfg));
+    $('msg').hidden = true;
+    show();
+  } catch (e) {
+    cfg = null;
+    toast(e.message, true);
+  }
+};
+$('out').onclick = () => {
+  localStorage.removeItem('statusAdmin');
+  location.reload();
+};
+$('svcSave').onclick = () => {
+  const vals = {};
+  document.querySelectorAll('#svc select').forEach(s => { vals[s.dataset.id] = s.value; });
+  update(d => { d.services.forEach(s => { if (vals[s.id]) s.status = vals[s.id]; }); }, 'Service status change');
+};
+$('post').onclick = async () => {
+  const title = $('t').value.trim(), text = $('m').value.trim(), sev = $('sev').value, st = $('st').value;
+  const ids = Array.from(document.querySelectorAll('#pick input:checked')).map(c => c.value);
+  if (!title || !text || !ids.length) return toast('Add a title, a message and at least one service.', true);
+  const ok = await update(d => {
+    const now = new Date().toISOString();
+    d.incidents.unshift({ id: String(Date.now()), title: title, severity: sev, services: ids, started: now, resolved: null, updates: [{ time: now, status: st, text: text }] });
+    d.services.forEach(s => { if (ids.includes(s.id) && RANK[sev] > RANK[s.status]) s.status = sev; });
+  }, 'Incident: ' + title);
+  if (ok) { $('t').value = ''; $('m').value = ''; }
+};
+$('rawSave').onclick = async () => {
+  let d;
+  try { d = JSON.parse($('raw').value); } catch (e) { return toast('That is not valid JSON.', true); }
+  if (!Array.isArray(d.services) || !Array.isArray(d.incidents)) return toast('The JSON needs "services" and "incidents" lists.', true);
+  try {
+    const r = await readFile();
+    await writeFile(d, r.sha, 'Edit status.json');
+    state = d;
+    render();
+    toast('Saved. The public page updates in about a minute.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+(async () => {
+  if (!cfg || !cfg.token) return;
+  try {
+    const r = await readFile();
+    state = r.data;
+    state.services = state.services || [];
+    state.incidents = state.incidents || [];
+    show();
+  } catch (e) {
+    toast(e.message, true);
+  }
+})();
+</script>
+</body>
+</html>

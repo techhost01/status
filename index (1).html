@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TechInHost Status</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e5e9f0;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--info:#2563eb;--accent:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#121a2b;--text:#e5e9f2;--muted:#94a3b8;--line:#1f2a40}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:780px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+header a{color:var(--accent);text-decoration:none;font-size:14px}
+h1{font-size:20px;margin:0}
+h2{font-size:16px;margin:28px 0 10px}
+.banner{border-radius:12px;padding:20px;color:#fff;font-weight:600;font-size:18px}
+.banner small{display:block;font-weight:400;opacity:.92;font-size:14px;margin-top:4px}
+.operational{background:var(--ok)}.degraded{background:var(--warn)}.outage{background:var(--bad)}.maintenance{background:var(--info)}
+.card{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.card h3{margin:0 0 6px;font-size:16px}
+.svc{padding:12px 0;border-bottom:1px solid var(--line)}
+.svc:last-child{border-bottom:0}
+.svc .top{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px}
+.svc .st{font-size:14px;font-weight:600}
+.st.operational{color:var(--ok);background:none}.st.degraded{color:var(--warn);background:none}.st.outage{color:var(--bad);background:none}.st.maintenance{color:var(--info);background:none}
+.ticks{display:flex;gap:2px;height:28px}
+.ticks i{flex:1;border-radius:2px;min-width:1px}
+.t-operational{background:var(--ok)}.t-maintenance{background:var(--info)}.t-degraded{background:var(--warn)}.t-outage{background:var(--bad)}
+.cap{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+.day{font-weight:600;font-size:14px;margin:16px 0 6px}
+.none{color:var(--muted);font-size:14px}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--muted);margin-left:8px;font-weight:400}
+.meta{color:var(--muted);font-size:13px;margin-bottom:6px}
+.upd{border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:10px 0}
+.upd b{font-size:14px}
+.upd time{color:var(--muted);font-size:13px;margin-left:8px}
+.upd p{margin:2px 0 0;white-space:pre-wrap}
+footer{color:var(--muted);font-size:13px;margin-top:32px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>TechInHost Status</h1>
+<a href="https://techinhost.com">Visit TechInHost</a>
+</header>
+<div id="banner" class="banner operational">Checking status...</div>
+<div id="active"></div>
+<h2>Services</h2>
+<div id="services" class="card"></div>
+<h2>Past incidents</h2>
+<div id="days"></div>
+<footer>
+<span id="contact">Need help? Contact us through techinhost.com.</span><br>
+<span id="upd"></span> Times are in Asia/Karachi.
+</footer>
+</div>
+<script>
+const TZ = 'Asia/Karachi', OFF = 5 * 3600000, DAY = 86400000, DAYS = 90, SHOW_DAYS = 14;
+const RANK = { operational: 0, maintenance: 1, degraded: 2, outage: 3 };
+const LABEL = { operational: 'Operational', maintenance: 'Maintenance', degraded: 'Degraded', outage: 'Outage' };
+const BANNER = { operational: 'All systems operational', maintenance: 'Scheduled maintenance in progress', degraded: 'Some services are degraded', outage: 'We are experiencing an outage' };
+const $ = id => document.getElementById(id);
+const dayKey = t => Math.floor((t + OFF) / DAY);
+const keyStart = k => k * DAY - OFF;
+const fmtDT = s => s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: TZ }) + ' PKT' : '';
+const fmtDay = k => new Date(keyStart(k) + DAY / 2).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ });
+const fmtPct = x => String(+x.toFixed(2)) + '%';
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function ticks(svc, incs, now) {
+  const today = dayKey(now), out = [];
+  for (let k = today - DAYS + 1; k <= today; k++) {
+    const a = keyStart(k), b = a + DAY;
+    let worst = 'operational';
+    incs.forEach(i => {
+      if (!(i.services || []).includes(svc.id)) return;
+      const s = Date.parse(i.started), e = i.resolved ? Date.parse(i.resolved) : now;
+      if (s < b && e > a && RANK[i.severity] > RANK[worst]) worst = i.severity;
+    });
+    out.push({ k, worst });
+  }
+  return out;
+}
+function uptime(svc, incs, now) {
+  const from = now - DAYS * DAY;
+  let down = 0;
+  incs.forEach(i => {
+    if (i.severity !== 'outage' || !(i.services || []).includes(svc.id)) return;
+    const s = Math.max(Date.parse(i.started), from);
+    const e = Math.min(i.resolved ? Date.parse(i.resolved) : now, now);
+    if (e > s) down += e - s;
+  });
+  return 100 * (1 - down / (DAYS * DAY));
+}
+function incidentCard(i, names) {
+  const c = el('div', 'card');
+  const h = el('h3', '', i.title || 'Incident');
+  if (i.severity) h.appendChild(el('span', 'tag', LABEL[i.severity] || i.severity));
+  c.appendChild(h);
+  const aff = (i.services || []).map(id => names[id] || id).join(', ');
+  c.appendChild(el('div', 'meta', 'Started ' + fmtDT(i.started) + (i.resolved ? ' - resolved ' + fmtDT(i.resolved) : ' - ongoing') + (aff ? ' - ' + aff : '')));
+  (i.updates || []).forEach(u => {
+    const w = el('div', 'upd');
+    w.appendChild(el('b', '', u.status || ''));
+    w.appendChild(el('time', '', fmtDT(u.time)));
+    w.appendChild(el('p', '', u.text || ''));
+    c.appendChild(w);
+  });
+  return c;
+}
+function render(d) {
+  const now = Date.now(), svcs = d.services || [], incs = d.incidents || [];
+  const names = {};
+  svcs.forEach(s => names[s.id] = s.name);
+  let worst = 'operational';
+  svcs.forEach(s => { if (RANK[s.status] > RANK[worst]) worst = s.status; });
+  const b = $('banner');
+  b.className = 'banner ' + worst;
+  b.textContent = BANNER[worst];
+  if (worst === 'operational' && svcs.length) {
+    const avg = svcs.reduce((a, s) => a + uptime(s, incs, now), 0) / svcs.length;
+    b.appendChild(el('small', '', fmtPct(avg) + ' uptime across all services over the last 90 days.'));
+  }
+  const act = $('active');
+  act.textContent = '';
+  const open = incs.filter(i => !i.resolved);
+  if (open.length) {
+    act.appendChild(el('h2', '', 'Ongoing incidents'));
+    open.forEach(i => act.appendChild(incidentCard(i, names)));
+  }
+  const box = $('services');
+  box.textContent = '';
+  svcs.forEach(s => {
+    const row = el('div', 'svc');
+    const top = el('div', 'top');
+    top.appendChild(el('span', '', s.name));
+    const st = RANK[s.status] != null ? s.status : 'operational';
+    top.appendChild(el('span', 'st ' + st, LABEL[st]));
+    row.appendChild(top);
+    const bar = el('div', 'ticks');
+    ticks(s, incs, now).forEach(t => {
+      const i = el('i', 't-' + t.worst);
+      i.title = fmtDay(t.k) + ': ' + LABEL[t.worst];
+      bar.appendChild(i);
+    });
+    row.appendChild(bar);
+    const cap = el('div', 'cap');
+    cap.appendChild(el('span', '', '90 days ago'));
+    cap.appendChild(el('span', '', fmtPct(uptime(s, incs, now)) + ' uptime'));
+    cap.appendChild(el('span', '', 'Today'));
+    row.appendChild(cap);
+    box.appendChild(row);
+  });
+  const days = $('days');
+  days.textContent = '';
+  const today = dayKey(now);
+  for (let k = today; k > today - SHOW_DAYS; k--) {
+    days.appendChild(el('div', 'day', fmtDay(k)));
+    const list = incs.filter(i => i.resolved && dayKey(Date.parse(i.started)) === k);
+    if (!list.length) days.appendChild(el('div', 'none', 'No incidents reported.'));
+    list.forEach(i => days.appendChild(incidentCard(i, names)));
+  }
+  $('upd').textContent = d.updated ? 'Last updated ' + fmtDT(d.updated) + '.' : '';
+  if (d.contact) $('contact').textContent = d.contact;
+}
+async function load() {
+  try {
+    const r = await fetch('status.json?' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (e) {
+    const b = $('banner');
+    b.className = 'banner degraded';
+    b.textContent = 'Unable to load status right now. Please try again shortly.';
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
